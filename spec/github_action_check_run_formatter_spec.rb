@@ -150,6 +150,120 @@ RSpec.describe Pronto::Formatter::GithubActionCheckRunFormatter do
     end
   end
 
+  context 'when a runner has more annotations than GitHub accepts in one request' do
+    it 'creates the check run with the first 50 and adds the rest in batches before completing it' do
+      check_runs_url = 'https://api.github.com/repos/Codertocat/Hello-World/check-runs'
+      json = { 'Content-Type' => 'application/json' }
+      posts = []
+      patches = []
+      stub_request(:post, check_runs_url).to_return do |request|
+        posts << JSON.parse(request.body)
+        { status: 201, body: '{"id": 7}', headers: json }
+      end
+      stub_request(:patch, "#{check_runs_url}/7").to_return do |request|
+        patches << JSON.parse(request.body)
+        { status: 200, body: '{"id": 7}', headers: json }
+      end
+      line = Struct.new(:new_lineno, :commit_sha).new(1, 'abcd12')
+      messages = Array.new(120) do |index|
+        Pronto::Message.new('main.rb', line, :warning, "offense #{index}", 'abcd12', Pronto::Rubocop)
+      end
+      formatter = Pronto::Formatter::GithubActionCheckRunFormatter.new
+      formatter.sha = 'abcd12'
+
+      formatter.create_check_run(Pronto::Rubocop, messages)
+
+      expect(posts.size).to eq 1
+      expect(posts.first.dig('output', 'annotations').size).to eq 50
+      expect(posts.first['status']).to eq 'in_progress'
+      expect(posts.first).not_to have_key('conclusion')
+      expect(patches.map { |data| data.dig('output', 'annotations').size }).to eq [50, 20]
+      expect(patches.map { |data| data['status'] }).to eq [nil, 'completed']
+      expect(patches.last['conclusion']).to eq 'failure'
+      expect(patches.map { |data| data.key?('completed_at') }).to eq [false, true]
+      expect((posts + patches).flat_map { |data| data.dig('output', 'annotations') }.map { |a| a['message'] })
+        .to eq(messages.map(&:msg))
+    end
+
+    context 'when some messages have no line' do
+      it 'keeps the table of those messages in every request' do
+        check_runs_url = 'https://api.github.com/repos/Codertocat/Hello-World/check-runs'
+        json = { 'Content-Type' => 'application/json' }
+        requests = []
+        stub_request(:post, check_runs_url).to_return do |request|
+          requests << JSON.parse(request.body)
+          { status: 201, body: '{"id": 7}', headers: json }
+        end
+        stub_request(:patch, "#{check_runs_url}/7").to_return do |request|
+          requests << JSON.parse(request.body)
+          { status: 200, body: '{"id": 7}', headers: json }
+        end
+        line = Struct.new(:new_lineno, :commit_sha).new(1, 'abcd12')
+        line_messages = Array.new(60) do |index|
+          Pronto::Message.new('main.rb', line, :warning, "offense #{index}", 'abcd12', Pronto::Rubocop)
+        end
+        commit_message = Pronto::Message.new(nil, nil, :warning, 'Commit message is too long', 'abcd12', Pronto::Rubocop)
+        formatter = Pronto::Formatter::GithubActionCheckRunFormatter.new
+        formatter.sha = 'abcd12'
+
+        formatter.create_check_run(Pronto::Rubocop, line_messages + [commit_message])
+
+        expect(requests.size).to eq 2
+        expect(requests.map { |data| data.dig('output', 'text') })
+          .to all(include('| `abcd12` | `warning` | Commit message is too long |'))
+      end
+    end
+
+    context 'when adding a batch of annotations fails' do
+      it 'completes the check run with a note and raises the error' do
+        check_runs_url = 'https://api.github.com/repos/Codertocat/Hello-World/check-runs'
+        json = { 'Content-Type' => 'application/json' }
+        patches = []
+        stub_request(:post, check_runs_url).to_return(status: 201, body: '{"id": 7}', headers: json)
+        stub_request(:patch, "#{check_runs_url}/7").to_return do |request|
+          patches << JSON.parse(request.body)
+          status = patches.size == 2 ? 500 : 200
+          { status: status, body: '{"id": 7}', headers: json }
+        end
+        line = Struct.new(:new_lineno, :commit_sha).new(1, 'abcd12')
+        messages = Array.new(120) do |index|
+          Pronto::Message.new('main.rb', line, :warning, "offense #{index}", 'abcd12', Pronto::Rubocop)
+        end
+        formatter = Pronto::Formatter::GithubActionCheckRunFormatter.new
+        formatter.sha = 'abcd12'
+
+        expect { formatter.create_check_run(Pronto::Rubocop, messages) }
+          .to raise_error(Octokit::InternalServerError)
+
+        expect(patches.size).to eq 3
+        expect(patches.last['status']).to eq 'completed'
+        expect(patches.last['conclusion']).to eq 'failure'
+        expect(patches.last.dig('output', 'summary')).to include('Some annotations could not be posted')
+      end
+    end
+  end
+
+  context "when creating one runner's check run fails" do
+    it 'creates the other check runs and raises the error' do
+      check_runs_url = 'https://api.github.com/repos/Codertocat/Hello-World/check-runs'
+      json = { 'Content-Type' => 'application/json' }
+      posts = []
+      stub_request(:post, check_runs_url).to_return do |request|
+        posts << JSON.parse(request.body)
+        status = posts.size == 1 ? 500 : 201
+        { status: status, body: '{"id": 7}', headers: json }
+      end
+      allow(Pronto::Runner).to receive(:runners).and_return([Pronto::Rubocop, Pronto::YAMLLint])
+      line = Struct.new(:new_lineno, :commit_sha).new(1, 'abcd12')
+      messages = [Pronto::Message.new('main.rb', line, :warning, 'offense', 'abcd12', Pronto::Rubocop)]
+      formatter = Pronto::Formatter::GithubActionCheckRunFormatter.new
+
+      expect { formatter.format(messages, nil, nil) }.to raise_error(Octokit::InternalServerError)
+
+      expect(posts.map { |data| data['name'] }).to eq %w[rubocop yamllint_runner]
+    end
+  end
+
   it 'posts a check run with text summary' do
     pending "when pronto-poper supports pronto ~> 0.11"
     check_runs_url = "https://api.github.com/repos/Codertocat/Hello-World/check-runs"
