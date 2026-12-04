@@ -7,7 +7,7 @@ test: spec/fixtures/test.git
 	docker run -v "${CURDIR}:/runner" --workdir /runner --entrypoint /runner/dev_entrypoint.sh --rm ${name}:latest rspec
 
 spec/fixtures/test.git:
-	tar -zxf spec/fixtures/test.git.tar.gz
+	tar -zxf spec/fixtures/test.git.tar.gz -C spec/fixtures
 
 # tag: image
 # 	docker tag ${name} ${name}:${TAG}

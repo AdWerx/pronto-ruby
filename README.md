@@ -25,6 +25,9 @@ The docker image of this Action includes the following [Pronto Runners](https://
 - yamllint
 - stylelint
 
+The image runs Ruby 4.0 with RuboCop 1.93 (plus rubocop-rails, rubocop-rspec, rubocop-performance and other extensions), Node 26 with ESLint 7.32 and stylelint 13.13, and yamllint.
+RuboCop parses your code as the `TargetRubyVersion` in your `.rubocop.yml`, so set it to your project's Ruby version.
+
 # Inputs
 
 | name      | description                                                                                          | default         |
@@ -36,10 +39,14 @@ The docker image of this Action includes the following [Pronto Runners](https://
 
 A GitHub token is available by default when using actions, but you must include it in the `env` map for this Action to use when creating a check run.
 
-Be sure to include the ENV variable in your job step:
+Be sure to include the ENV variable in your job step, and allow the token to create check runs:
 
 ```yaml
-- uses: adwerx/pronto-ruby
+permissions:
+  contents: read
+  checks: write
+# ...
+- uses: adwerx/pronto-ruby@v5.0
   env:
     GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
@@ -61,13 +68,18 @@ on:
   - push
   - pull_request
 
+permissions:
+  contents: read
+  checks: write
+
 jobs:
   run:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
-      - run: git fetch origin master --depth=1
-      - uses: adwerx/pronto-ruby@main # use a tag version here
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: adwerx/pronto-ruby@v5.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
@@ -88,17 +100,32 @@ With `eslint_npm` runner using locally installed eslint:
 name: Pronto
 # ...
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - run: git fetch origin master --depth=1
-      - uses: actions/setup-node@v1
+      - uses: actions/setup-node@v5
       - run: yarn install --ignore-optional --ignore-scripts --frozen-lockfile --non-interactive
-      - uses: adwerx/pronto-ruby@main # use a tag version here
+      - uses: adwerx/pronto-ruby@v5.0
         with:
           runners: eslint_npm # ...
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
+Using the image directly (e.g. a release candidate, or a different formatter):
+
+```yaml
+      - uses: docker://adwerx/pronto-ruby:5.0
+        with:
+          args: run -c origin/main -f text github_action_check_run -r rubocop yamllint
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
+Locally:
+
+```sh
+docker run --rm -v "$PWD:/data" adwerx/pronto-ruby:5.0 run -c origin/main -f text -r rubocop
 ```
 
 ### Development / Contributions
