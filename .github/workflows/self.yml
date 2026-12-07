@@ -6,16 +6,32 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+  checks: write
+
 jobs:
   run:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v1
-    - name: Pronto Run
-      uses: ./
-      with:
-        target: origin/main
-        runners: >-
-          rubocop bundler_audit brakeman yamllint
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Build image
+        run: docker build -t adwerx/pronto-ruby:ci .
+      - name: Specs
+        run: |
+          tar -zxf spec/fixtures/test.git.tar.gz -C spec/fixtures
+          docker run --rm -v "$PWD:/runner" -w /runner \
+            --entrypoint /runner/dev_entrypoint.sh adwerx/pronto-ruby:ci rspec
+      - name: Pronto Run
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/data" \
+            -v "$GITHUB_EVENT_PATH:$GITHUB_EVENT_PATH:ro" \
+            -e GITHUB_TOKEN -e GITHUB_SHA -e GITHUB_EVENT_PATH \
+            adwerx/pronto-ruby:ci \
+            run -c origin/main -f text github_action_check_run \
+            -r rubocop bundler_audit brakeman yamllint
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,3 +1,25 @@
+5.0 | 2026-12-07
+---
+
+**BREAKING CHANGES:**
+
+ * Container is now Ruby 4.0 (`ruby:4.0.10-slim-trixie`)
+ * Upgrades Rubocop to 1.93.0, which can target Ruby up to 4.1 (`TargetRubyVersion`).
+   Some cops were renamed since 1.26 (e.g. `Naming/PredicateName` is now `Naming/PredicatePrefix`,
+   and rubocop-rspec 3.x renames several cops), so configs may need updates.
+ * libgit2 1.9 respects shallow clones, so a shallow fetch of the target branch
+   (`git fetch origin master --depth=1`, from earlier README examples) can hide the merge base
+   and make pronto fail. Check out with `fetch-depth: 0` and remove the shallow fetch.
+
+Changes:
+
+ * Upgrades node.js to 26.x
+ * Upgrades pronto to 0.11.5 and all runners and dependencies
+ * Registers the `github_action_check_run` formatter with `Pronto::Formatter.register`
+   (the `FORMATTERS` constant was removed from pronto)
+ * Fixes the `bundler_audit` runner on Ruby 3+ (keyword arguments)
+ * Trusts the mounted repository regardless of owner (`safe.directory`), required by libgit2 1.9
+
 4.0 | 2022-03-17
 ---
 

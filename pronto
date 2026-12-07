@@ -33,8 +33,16 @@ if ARGV.include?('-r')
   runners = ARGV.at(runners_index)
   if runners.include?(' ')
     ARGV.delete_at(runners_index)
-    ARGV.insert(runners_index, runners.split(' '))
+    ARGV.insert(runners_index, *runners.split(' '))
   end
+end
+
+# Requiring the patch registers the bundler_audit runner, so load it only when that runner will run.
+runner_flag_index = ARGV.index('-r') || ARGV.index('--runner')
+runner_args = runner_flag_index ? ARGV.drop(runner_flag_index + 1) : []
+selected_runners = runner_args.take_while { |arg| !arg.start_with?('-') }
+if runner_flag_index.nil? || selected_runners.include?('bundler_audit')
+  require_relative './src/pronto_bundler_audit_patch'
 end
 
 Dir.chdir(ENV.fetch('GITHUB_WORKSPACE', '/data')) do
