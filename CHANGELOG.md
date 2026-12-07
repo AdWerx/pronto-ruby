@@ -1,4 +1,4 @@
-5.0 | unreleased
+5.0 | 2026-12-07
 ---
 
 **BREAKING CHANGES:**
